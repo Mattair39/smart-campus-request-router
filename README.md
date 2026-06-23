@@ -38,6 +38,10 @@ campus.requests.in
         |--> campus.manual-review.queue
 ```
 
+Diagrama elaborado del flujo de integración:
+
+![Diagrama del flujo de integración](evidencias/diagrama-de-flujo-integracion.png)
+
 ## 5. Tecnologías utilizadas
 
 - Java 17 o superior.
@@ -242,26 +246,53 @@ Transformaciones realizadas:
 
 ## 14. Evidencias de ejecución
 
-Evidencias requeridas:
+### 14.1 Contenedor RabbitMQ ejecutándose
 
-1. Contenedor RabbitMQ ejecutándose.
-2. RabbitMQ Management UI disponible en `http://localhost:15672`.
-3. Exchange `campus.exchange` creado.
-4. Colas creadas:
-   - `campus.requests.in`
-   - `campus.admissions.queue`
-   - `campus.payments.queue`
-   - `campus.support.queue`
-   - `campus.academic.queue`
-   - `campus.manual-review.queue`
-5. Mensaje publicado en `campus.requests.in`.
-6. Mensaje transformado en `campus.admissions.queue`.
-7. Mensaje transformado en `campus.payments.queue`.
-8. Mensaje transformado en `campus.support.queue`.
-9. Mensaje transformado en `campus.academic.queue`.
-10. Mensaje no reconocido en `campus.manual-review.queue`.
-11. Mensaje inválido en `campus.manual-review.queue`.
-12. Logs de Apache Camel mostrando recepción, transformación y enrutamiento.
+![Contenedor RabbitMQ ejecutándose](evidencias/01-contenedor-rabbitmq.png)
+
+### 14.2 RabbitMQ Management UI
+
+![RabbitMQ Management UI](evidencias/02-rabbitmq-management-ui.png)
+
+### 14.3 Exchange `campus.exchange`
+
+![Exchange campus.exchange](evidencias/03-exchange-campus.png)
+
+### 14.4 Colas creadas
+
+![Colas creadas](evidencias/04-colas-creadas.png)
+
+### 14.5 Mensaje publicado en `campus.requests.in`
+
+![Mensaje publicado en campus.requests.in](evidencias/05-mensaje-publicado-requests-in.png)
+
+### 14.6 Mensaje transformado en `campus.admissions.queue`
+
+![Mensaje transformado en campus.admissions.queue](evidencias/06-mensaje-transformado-admissions.png)
+
+### 14.7 Mensaje transformado en `campus.payments.queue`
+
+![Mensaje transformado en campus.payments.queue](evidencias/07-mensaje-transformado-payments.png)
+
+### 14.8 Mensaje transformado en `campus.support.queue`
+
+![Mensaje transformado en campus.support.queue](evidencias/08-mensaje-transformado-support.png)
+
+### 14.9 Mensaje transformado en `campus.academic.queue`
+
+![Mensaje transformado en campus.academic.queue](evidencias/09-mensaje-transformado-academic.png)
+
+### 14.10 Mensaje no reconocido en `campus.manual-review.queue`
+
+![Mensaje no reconocido en campus.manual-review.queue](evidencias/10-mensaje-no-reconocido-manual-review.png)
+
+### 14.11 Mensaje inválido en `campus.manual-review.queue`
+
+![Mensaje inválido en campus.manual-review.queue](evidencias/11-mensaje-invalido-manual-review.png)
+
+### 14.12 Logs de Apache Camel
+
+![Logs de Apache Camel](evidencias/12-logs-apache-camel.png)
 
 Resultado esperado en RabbitMQ después de ejecutar las pruebas:
 
@@ -273,25 +304,6 @@ Resultado esperado en RabbitMQ después de ejecutar las pruebas:
 | `campus.support.queue` | 1 |
 | `campus.academic.queue` | 1 |
 | `campus.manual-review.queue` | 2 |
-
-Las capturas de pantalla pueden incluirse directamente en este apartado usando formato Markdown, por ejemplo:
-
-```markdown
-![Contenedor RabbitMQ ejecutándose](ruta/de/la/captura.png)
-```
-
-Para mantener la evidencia organizada, se recomienda incluir capturas de:
-
-- RabbitMQ ejecutándose en Docker.
-- Exchange `campus.exchange`.
-- Listado de colas creadas.
-- Mensaje transformado en `campus.admissions.queue`.
-- Mensaje transformado en `campus.payments.queue`.
-- Mensaje transformado en `campus.support.queue`.
-- Mensaje transformado en `campus.academic.queue`.
-- Mensaje no reconocido en `campus.manual-review.queue`.
-- Mensaje inválido en `campus.manual-review.queue`.
-- Logs de Apache Camel.
 
 ## 15. Problemas encontrados y cómo los resolvieron
 
@@ -347,3 +359,129 @@ Para soportar formalmente un nuevo tipo de solicitud `SCHOLARSHIP`, serían nece
 4. Agregar pruebas para el nuevo tipo de mensaje.
 
 Con estos cambios, el nuevo tipo de solicitud dejaría de enviarse a `campus.manual-review.queue` y pasaría a tener una cola destino formal dentro del flujo de integración.
+
+## 18. Preguntas y respuestas de investigación previa
+
+### 18.1 Content-Based Router
+
+**¿Qué problema resuelve este patrón?**
+
+El patrón Content-Based Router resuelve el problema de enviar mensajes a distintos destinos según su contenido, sin que los productores deban conocer todas las colas existentes. En este taller, todos los mensajes llegan primero a `campus.requests.in`, y la ruta Camel decide automáticamente si una solicitud debe ir a admisiones, pagos, soporte, procesos académicos o revisión manual.
+
+**¿Por qué es mejor que el productor no conozca todos los posibles destinos?**
+
+Es mejor porque reduce el acoplamiento. Los canales productores solo publican en la cola de entrada y no necesitan conocer la topología completa de RabbitMQ. Si en el futuro se agrega una nueva cola o cambia una regla de enrutamiento, el ajuste se realiza en la capa de integración, no en todos los productores.
+
+**¿Qué campo del mensaje se utilizará como criterio de decisión en este taller?**
+
+El criterio de decisión es el tipo de solicitud. El mensaje externo trae el campo `request_type`, el traductor lo convierte al campo canónico `type` y además guarda su valor en la propiedad de intercambio `requestType`. La ruta Camel evalúa esa propiedad para decidir la cola destino.
+
+### 18.2 Message Translator
+
+**¿Qué problema resuelve este patrón?**
+
+El patrón Message Translator resuelve la incompatibilidad entre formatos de datos usados por distintos sistemas. En este taller, los mensajes externos llegan en una estructura plana con nombres en `snake_case`, mientras que el formato interno esperado usa un modelo canónico en `camelCase` y con el estudiante agrupado dentro del objeto `student`.
+
+**¿Por qué dos sistemas pueden necesitar formatos distintos para representar la misma información?**
+
+Dos sistemas pueden representar la misma información de forma distinta porque fueron diseñados en contextos diferentes, con tecnologías, convenciones y modelos de dominio propios. Por ejemplo, un formulario web puede enviar campos planos, mientras que un servicio interno puede trabajar mejor con objetos jerárquicos.
+
+**¿Qué transformación concreta se realizará en este taller?**
+
+La transformación convierte el mensaje externo al modelo canónico interno:
+
+| Campo original | Campo canónico |
+| --- | --- |
+| `request_id` | `requestId` |
+| `student_name` | `student.fullName` |
+| `student_document` | `student.document` |
+| `request_type` | `type` |
+| `channel` | `sourceChannel` |
+| `created_at` | `createdAt` |
+
+Además, el traductor valida que los campos obligatorios existan y no estén vacíos. Si falta información, marca el mensaje como `INVALID` para que sea enviado a `campus.manual-review.queue`.
+
+### 18.3 Canonical Data Model
+
+**¿Qué es un modelo canónico?**
+
+Un modelo canónico es un formato común e interno que funciona como lenguaje compartido entre los sistemas integrados. Permite que los consumidores trabajen con una estructura uniforme sin depender del formato original de cada productor.
+
+**¿Por qué puede reducir el acoplamiento entre sistemas?**
+
+Reduce el acoplamiento porque evita que cada consumidor dependa directamente del formato de cada productor. Si cambia el formato externo, solo se ajusta el traductor correspondiente, mientras que el modelo interno y los consumidores pueden mantenerse estables.
+
+**¿Cuál es el modelo canónico definido para este taller?**
+
+El modelo canónico definido es:
+
+```json
+{
+  "requestId": "REQ-1001",
+  "student": {
+    "fullName": "Ana Pérez",
+    "document": "1712345678"
+  },
+  "type": "ADMISSION",
+  "sourceChannel": "web",
+  "createdAt": "2026-06-10T10:30:00"
+}
+```
+
+Este es el formato que reciben las colas destino después de la transformación.
+
+### 18.4 RabbitMQ
+
+**¿Qué es una cola en RabbitMQ?**
+
+Una cola en RabbitMQ es un espacio donde los mensajes quedan almacenados hasta que un consumidor los procese. En este taller, cada cola representa un destino especializado, como admisiones, pagos, soporte, solicitudes académicas o revisión manual.
+
+**¿Qué diferencia existe entre exchange, queue y routing key?**
+
+El `exchange` es el punto donde se publican los mensajes. La `routing key` es la clave usada para decidir hacia dónde se enruta el mensaje. La `queue` es el destino donde el mensaje queda almacenado. En este taller se usa un exchange directo llamado `campus.exchange`, que enruta los mensajes hacia la cola cuyo binding coincide con la routing key.
+
+**¿Cómo se puede verificar que un mensaje llegó correctamente a una cola?**
+
+Se puede verificar desde RabbitMQ Management UI en la pestaña `Queues and Streams`. Al abrir una cola, se usa la sección `Get messages`, se coloca `1` en el campo de cantidad y se presiona `Get Message(s)`. El mensaje debe aparecer en formato canónico, lo que permite confirmar que la transformación y el enrutamiento funcionaron correctamente.
+
+## 19. Preguntas de reflexión
+
+**¿Qué problema resuelve el patrón Message Translator en este taller?**
+
+El patrón Message Translator resuelve la incompatibilidad entre el formato externo de los mensajes y el formato interno esperado por la institución. En este taller, los productores envían datos en una estructura plana con campos en `snake_case`, mientras que la solución interna trabaja con un modelo canónico en `camelCase` y con el estudiante agrupado en el objeto `student`. La clase `CanonicalRequestTranslator` centraliza esa traducción antes de que el mensaje llegue a cualquier cola destino.
+
+**¿Qué problema resuelve el patrón Content-Based Router en este taller?**
+
+El patrón Content-Based Router resuelve el problema de dirigir automáticamente cada solicitud hacia la cola correcta según su contenido. Todos los mensajes ingresan por `campus.requests.in`, y la ruta Camel decide si deben ir a admisiones, pagos, soporte, solicitudes académicas o revisión manual. Así se evita que cada productor tenga que conocer todas las colas destino.
+
+**¿Por qué primero se transforma el mensaje y luego se enruta?**
+
+Primero se transforma porque el enrutamiento debe basarse en el modelo canónico, no en el formato externo. El mensaje original trae `request_type`, pero después de la traducción el campo interno es `type` y su valor se guarda como propiedad `requestType`. Esto permite que el router dependa de una estructura normalizada y que cualquier cambio en el formato externo afecte solo al traductor.
+
+**¿Qué pasaría si cada productor tuviera que conocer todas las colas destino?**
+
+Se generaría un acoplamiento fuerte entre los productores y la infraestructura de mensajería. Cada canal tendría que conocer todas las colas y mantener su propia lógica de decisión. Si se agrega una nueva cola o cambia una regla de enrutamiento, habría que modificar todos los productores, aumentando el costo de mantenimiento y el riesgo de inconsistencias.
+
+**¿Qué ventaja tiene usar un modelo canónico interno?**
+
+El modelo canónico reduce el acoplamiento porque define un contrato común para los mensajes internos. Si cambia el formato de un productor, solo debe ajustarse el traductor correspondiente. Las colas destino y los consumidores pueden seguir trabajando con la misma estructura, lo que facilita mantenimiento, trazabilidad, monitoreo y evolución del sistema.
+
+**¿Qué limitaciones tiene esta solución?**
+
+La solución actual tiene reglas de enrutamiento codificadas en `CampusRequestRoute.java`, por lo que agregar nuevos tipos requiere modificar y recompilar la aplicación. También tiene validación básica de campos, pero no valida reglas más profundas como formatos de fecha o valores permitidos. Además, los mensajes inválidos y no reconocidos se envían a la misma cola de revisión manual, sin una clasificación más detallada del error.
+
+**¿Cómo se podría mejorar el manejo de errores?**
+
+Se podría agregar manejo de excepciones en Camel con `onException()` para capturar errores específicos, como problemas de parseo o validación, y enviarlos a colas diferenciadas como `campus.parse-error.queue` o `campus.validation-error.queue`. También se podría configurar un Dead Letter Exchange en RabbitMQ y agregar headers como `x-error-reason` o `x-original-queue` para facilitar diagnóstico y reprocesamiento.
+
+**¿Qué cambios serían necesarios para soportar el nuevo tipo de solicitud SCHOLARSHIP?**
+
+Se requeriría crear una nueva cola, por ejemplo `campus.scholarship.queue`, y agregar su binding en `campus.exchange` con la routing key correspondiente. También habría que añadir una nueva condición en el bloque `.choice()` de `CampusRequestRoute.java` para enrutar `SCHOLARSHIP` hacia esa cola y agregar un mensaje de prueba en `publish-messages.sh` para validar el nuevo flujo.
+
+**¿Qué riesgos tendría colocar toda la lógica de decisión en el productor del mensaje?**
+
+El principal riesgo es el acoplamiento fuerte y la duplicación de lógica en múltiples productores. Si cada canal implementa sus propias reglas de enrutamiento, cualquier cambio en las colas o en los tipos de solicitud debe replicarse en todos ellos. Esto aumenta el riesgo de inconsistencias, versiones desactualizadas y errores operativos.
+
+**¿Cómo se relaciona este taller con una arquitectura orientada a eventos?**
+
+El taller aplica principios de una arquitectura orientada a eventos porque cada solicitud publicada en `campus.requests.in` representa un evento generado por un canal digital. Los productores no conocen a los consumidores ni esperan una respuesta directa; publican el evento en RabbitMQ y Apache Camel se encarga de transformarlo y enrutarlo de forma asíncrona. Esto permite desacoplamiento entre emisores y receptores, y facilita extender el sistema con nuevos consumidores o tipos de solicitud.
